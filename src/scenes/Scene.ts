@@ -1,4 +1,4 @@
-import type { PerspectiveCamera, Scene as ThreeScene } from 'three';
+import type { PerspectiveCamera, Scene as ThreeScene, Vector3 } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import type { QualityPreset } from '../core/Quality';
 
@@ -16,6 +16,7 @@ export interface Scene {
   render?(): void;
   getInteractionElement?(): HTMLElement;
   getGroundHeight?(x: number, z: number): number;
+  resolveMovement?(previous: Vector3, next: Vector3): void;
   setQuality(quality: QualityPreset): void;
   setRain(enabled: boolean): void;
   setWind(enabled: boolean): void;

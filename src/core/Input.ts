@@ -1,4 +1,4 @@
-import type { PerspectiveCamera } from 'three';
+import { Vector3, type PerspectiveCamera } from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 
 interface InputCallbacks {
@@ -7,18 +7,25 @@ interface InputCallbacks {
   onLockChange: (locked: boolean) => void;
 }
 
+export interface PlayerControl {
+  enabled: boolean;
+}
+
 export class Input {
   private readonly controls: PointerLockControls;
   private readonly keys = new Set<string>();
   private walkPhase = 0;
   private bobBlend = 0;
   private lateralBob = 0;
+  private readonly previousPosition = new Vector3();
 
   constructor(
     camera: PerspectiveCamera,
     canvas: HTMLCanvasElement,
     private readonly callbacks: InputCallbacks,
     private readonly groundHeight: (x: number, z: number) => number = () => 0,
+    private readonly resolveMovement: (previous: Vector3, next: Vector3) => void = () => {},
+    private readonly playerControl: PlayerControl = { enabled: true },
   ) {
     this.controls = new PointerLockControls(camera, canvas);
     this.controls.addEventListener('lock', this.handleLock);
@@ -48,8 +55,11 @@ export class Input {
   }
 
   update(dt: number): void {
-    if (!this.controls.isLocked) return;
+    this.controls.enabled = this.playerControl.enabled;
+    if (!this.controls.isLocked || !this.playerControl.enabled) return;
 
+    const camera = this.controls.object;
+    this.previousPosition.copy(camera.position);
     const forward = Number(this.keys.has('KeyW')) - Number(this.keys.has('KeyS'));
     const right = Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA'));
     const length = Math.hypot(forward, right) || 1;
@@ -67,7 +77,7 @@ export class Input {
     this.controls.moveRight(nextLateralBob - this.lateralBob);
     this.lateralBob = nextLateralBob;
 
-    const camera = this.controls.object;
+    this.resolveMovement(this.previousPosition, camera.position);
     camera.position.y = this.groundHeight(camera.position.x, camera.position.z) + 1.7 + verticalBob;
   }
 

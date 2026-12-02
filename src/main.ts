@@ -1,5 +1,5 @@
 import { PerspectiveCamera } from 'three';
-import { Input } from './core/Input';
+import { Input, type PlayerControl } from './core/Input';
 import { PostFX } from './core/PostFX';
 import { QUALITY_PRESETS, type QualityLevel } from './core/Quality';
 import { Renderer } from './core/Renderer';
@@ -20,7 +20,8 @@ async function bootstrap(): Promise<void> {
   const camera = new PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 180);
   const manager = new SceneManager(camera, renderer);
   const deepSea = new DeepSeaScene();
-  manager.register(new PrairieScene());
+  const playerControl: PlayerControl = { enabled: true };
+  manager.register(new PrairieScene(playerControl));
   manager.register(deepSea);
 
   let qualityLevel: QualityLevel = 'HIGH';
@@ -93,7 +94,8 @@ async function bootstrap(): Promise<void> {
         ui.setWalking(false);
       }
     },
-  }, (x, z) => manager.getGroundHeight(x, z));
+  }, (x, z) => manager.getGroundHeight(x, z),
+  (previous, next) => manager.resolveMovement(previous, next), playerControl);
 
   ui.setWorldTheme('prairie');
   ui.setRendererStatus(renderer.isWebGPU() ? 'WebGPU' : 'WebGL2 fallback · effects reduced');

@@ -7,11 +7,14 @@ import {
   HemisphereLight,
   PerspectiveCamera,
   Scene as ThreeScene,
+  Vector3,
 } from 'three';
+import type { PlayerControl } from '../../core/Input';
 import { QUALITY_PRESETS, type QualityPreset } from '../../core/Quality';
 import type { Scene, WorldState } from '../Scene';
 import { ChurchAnchor } from './ChurchAnchor';
 import { GrassField } from './GrassField';
+import { MakimaEncounter } from './MakimaEncounter';
 import { PrairieGround, terrainHeight } from './Terrain';
 
 export class PrairieScene implements Scene {
@@ -19,15 +22,25 @@ export class PrairieScene implements Scene {
   private readonly root = new Group();
   private grass?: GrassField;
   private church?: ChurchAnchor;
+  private makima?: MakimaEncounter;
   private ground?: PrairieGround;
   private fog?: FogExp2;
   private camera?: PerspectiveCamera;
 
+  constructor(private readonly playerControl: PlayerControl) {}
+
   init(scene: ThreeScene, camera: PerspectiveCamera): void {
+    this.playerControl.enabled = true;
     const grass = new GrassField(this.root);
     const ground = new PrairieGround(this.root);
     this.grass = grass;
     this.church = new ChurchAnchor(this.root);
+    this.makima = new MakimaEncounter(
+      this.root,
+      this.church,
+      this.playerControl,
+      (x, z) => this.getGroundHeight(x, z),
+    );
     this.ground = ground;
 
     scene.background = new Color(0x000000);
@@ -56,10 +69,16 @@ export class PrairieScene implements Scene {
     if (!this.camera) return;
     this.grass?.update(dt, this.camera);
     this.ground?.update(this.camera);
+    this.church?.update(dt, this.camera.position);
+    this.makima?.update(dt, this.camera);
   }
 
   getGroundHeight(x: number, z: number): number {
-    return terrainHeight(x, z);
+    return this.church?.getGroundHeight(x, z) ?? terrainHeight(x, z);
+  }
+
+  resolveMovement(previous: Vector3, next: Vector3): void {
+    this.church?.resolveMovement(previous, next);
   }
 
   setQuality(quality: QualityPreset): void {
@@ -74,13 +93,16 @@ export class PrairieScene implements Scene {
   }
 
   dispose(): void {
+    this.playerControl.enabled = true;
     this.grass?.dispose();
     this.church?.dispose();
+    this.makima?.dispose();
     this.ground?.dispose();
     this.root.clear();
     this.root.removeFromParent();
     this.grass = undefined;
     this.church = undefined;
+    this.makima = undefined;
     this.ground = undefined;
     this.camera = undefined;
     this.fog = undefined;

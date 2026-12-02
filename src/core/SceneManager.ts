@@ -1,4 +1,4 @@
-import { Color, Scene as ThreeScene, type PerspectiveCamera } from 'three';
+import { Color, Scene as ThreeScene, type PerspectiveCamera, type Vector3 } from 'three';
 import type { Renderer } from './Renderer';
 import { QUALITY_PRESETS, type QualityPreset } from './Quality';
 import type { Scene, WorldState } from '../scenes/Scene';
@@ -57,6 +57,10 @@ export class SceneManager {
 
   getGroundHeight(x: number, z: number): number {
     return this.active?.getGroundHeight?.(x, z) ?? 0;
+  }
+
+  resolveMovement(previous: Vector3, next: Vector3): void {
+    this.active?.resolveMovement?.(previous, next);
   }
 
   setQuality(quality: QualityPreset): void {

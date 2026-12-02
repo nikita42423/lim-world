@@ -14,6 +14,7 @@ import {
   MeshStandardMaterial,
   Object3D,
   Path,
+  Raycaster,
   RepeatWrapping,
   Shape,
   ShapeGeometry,
@@ -22,8 +23,25 @@ import {
 } from 'three';
 import { terrainHeight } from './Terrain';
 
+interface WallCollider {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+const PLAYER_RADIUS = 0.26;
+const CHURCH_X = 0;
+const CHURCH_Z = -25;
+
 export class ChurchAnchor {
   private readonly group = new Group();
+  private readonly colliders: WallCollider[] = [];
+  private readonly wallMeshes: Mesh[] = [];
+  private readonly raycaster = new Raycaster();
+  private readonly doorHinges: Array<{ group: Group; side: number }> = [];
+  private doorOpenAmount = 0;
+  private doorOpening = false;
   private readonly trim = new MeshStandardMaterial({ color: 0xe4e0d2, roughness: 0.9 });
   private readonly door = new MeshStandardMaterial({ color: 0xd8d5c8, roughness: 0.86 });
   private readonly inset = new MeshStandardMaterial({ color: 0xbcbcaf, roughness: 0.94 });
@@ -34,19 +52,18 @@ export class ChurchAnchor {
     side: DoubleSide,
   });
   private readonly recess = new MeshBasicMaterial({ color: 0x171b19, side: DoubleSide });
-  private readonly roof = new MeshStandardMaterial({ color: 0x504e48, roughness: 0.98 });
+  private readonly roof = new MeshStandardMaterial({ color: 0x504e48, roughness: 0.98, side: DoubleSide });
   private readonly roofLine = new MeshStandardMaterial({ color: 0x666159, roughness: 1 });
   private readonly foundation = new MeshStandardMaterial({ color: 0xaaa696, roughness: 1 });
 
   constructor(parent: Object3D) {
-    this.group.position.set(0, terrainHeight(0, -25), -25);
+    this.group.position.set(CHURCH_X, terrainHeight(CHURCH_X, CHURCH_Z), CHURCH_Z);
 
     const bodySiding = this.makeSidingMaterial(1.45);
     const towerSiding = this.makeSidingMaterial(3.6);
 
     this.addBox(this.group, 7.6, 0.34, 7.2, 0, 0.02, -3.6, this.foundation);
-    this.addBox(this.group, 7.6, 3.5, 7.2, 0, 1.79, -3.6, bodySiding);
-    this.addBox(this.group, 3.12, 8.2, 3, 0, 4.12, -1.05, towerSiding);
+    this.addShell(bodySiding, towerSiding);
 
     this.addMainRoof();
     this.addSpire();
@@ -57,6 +74,106 @@ export class ChurchAnchor {
     this.addSteps();
 
     parent.add(this.group);
+  }
+
+  get isDoorOpen(): boolean {
+    return this.doorOpenAmount >= 0.82;
+  }
+
+  get floorHeight(): number {
+    return this.group.position.y + 0.19;
+  }
+
+  update(dt: number, playerPosition: Vector3): void {
+    const distance = Math.hypot(
+      playerPosition.x - CHURCH_X,
+      playerPosition.z - (CHURCH_Z + 0.63),
+    );
+    if (distance <= 1) this.doorOpening = true;
+    if (!this.doorOpening || this.doorOpenAmount >= 1) return;
+
+    this.doorOpenAmount = Math.min(1, this.doorOpenAmount + dt * 3.2);
+    const eased = this.doorOpenAmount * this.doorOpenAmount * (3 - 2 * this.doorOpenAmount);
+    for (const hinge of this.doorHinges) {
+      hinge.group.rotation.y = -hinge.side * Math.PI / 2 * eased;
+    }
+  }
+
+  getGroundHeight(x: number, z: number): number | undefined {
+    const localX = x - CHURCH_X;
+    const localZ = z - CHURCH_Z;
+    const insideNave = Math.abs(localX) <= 3.64 && localZ >= -7.04 && localZ <= 0;
+    const insideTower = Math.abs(localX) <= 1.4 && localZ > 0 && localZ <= 0.29;
+    if (insideNave || insideTower) return this.floorHeight;
+
+    const steps = [
+      { width: 2.16, minZ: 0.25, maxZ: 0.73, height: 0.36 },
+      { width: 2.4, minZ: 0.29, maxZ: 1.15, height: 0.26 },
+      { width: 2.65, minZ: 0.335, maxZ: 1.585, height: 0.14 },
+    ];
+    for (const step of steps) {
+      if (Math.abs(localX) <= step.width / 2 && localZ >= step.minZ && localZ <= step.maxZ) {
+        return this.group.position.y + step.height;
+      }
+    }
+    return undefined;
+  }
+
+  resolveMovement(previous: Vector3, next: Vector3): void {
+    const fromX = previous.x - CHURCH_X;
+    const fromZ = previous.z - CHURCH_Z;
+    const targetX = next.x - CHURCH_X;
+    const targetZ = next.z - CHURCH_Z;
+
+    let resolvedX = this.collides(targetX, fromZ) ? fromX : targetX;
+    let resolvedZ = this.collides(resolvedX, targetZ) ? fromZ : targetZ;
+    if (this.collides(resolvedX, resolvedZ)) {
+      resolvedX = fromX;
+      resolvedZ = fromZ;
+    }
+
+    next.x = resolvedX + CHURCH_X;
+    next.z = resolvedZ + CHURCH_Z;
+  }
+
+  hasLineOfSight(from: Vector3, to: Vector3): boolean {
+    this.group.updateMatrixWorld(true);
+    const direction = to.clone().sub(from);
+    const distance = direction.length();
+    if (distance === 0) return true;
+    this.raycaster.set(from, direction.normalize());
+    this.raycaster.near = 0;
+    this.raycaster.far = Math.max(0, distance - 0.35);
+    return this.raycaster.intersectObjects(this.wallMeshes, false).length === 0;
+  }
+
+  private collides(x: number, z: number): boolean {
+    const blockedByDoor = this.doorOpenAmount < 0.82
+      && x > -0.89 - PLAYER_RADIUS && x < 0.89 + PLAYER_RADIUS
+      && z > 0.56 - PLAYER_RADIUS && z < 0.7 + PLAYER_RADIUS;
+    if (blockedByDoor) return true;
+    return this.colliders.some((wall) => (
+      x > wall.minX - PLAYER_RADIUS && x < wall.maxX + PLAYER_RADIUS
+      && z > wall.minZ - PLAYER_RADIUS && z < wall.maxZ + PLAYER_RADIUS
+    ));
+  }
+
+  private addShell(bodySiding: MeshStandardMaterial, towerSiding: MeshStandardMaterial): void {
+    this.addBox(this.group, 3.12, 0.34, 0.6, 0, 0.02, 0.15, this.foundation);
+    this.addWall(0.16, 3.5, 7.2, -3.72, 1.79, -3.6, bodySiding);
+    this.addWall(0.16, 3.5, 7.2, 3.72, 1.79, -3.6, bodySiding);
+    this.addWall(7.6, 3.5, 0.16, 0, 1.79, -7.12, bodySiding);
+    this.addWall(2.24, 3.5, 0.16, -2.68, 1.79, -0.08, bodySiding);
+    this.addWall(2.24, 3.5, 0.16, 2.68, 1.79, -0.08, bodySiding);
+
+    this.addWall(0.16, 8.2, 3, -1.48, 4.12, -1.05, towerSiding);
+    this.addWall(0.16, 8.2, 3, 1.48, 4.12, -1.05, towerSiding);
+    this.addWall(0.61, 8.2, 0.16, -1.255, 4.12, 0.37, towerSiding);
+    this.addWall(0.61, 8.2, 0.16, 1.255, 4.12, 0.37, towerSiding);
+    this.addBox(this.group, 1.9, 5.28, 0.16, 0, 5.56, 0.37, towerSiding);
+    this.addBox(this.group, 3.12, 4.7, 0.16, 0, 5.85, -2.47, towerSiding);
+    const ceiling = this.addBox(this.group, 7.28, 0.12, 6.96, 0, 3.43, -3.56, this.recess);
+    this.wallMeshes.push(ceiling);
   }
 
   private makeSidingMaterial(repeatY: number): MeshStandardMaterial {
@@ -191,34 +308,34 @@ export class ChurchAnchor {
   }
 
   private addDoor(): void {
-    const width = 1.95;
-    const height = 2.72;
-    const bottom = 0.16;
-    const spring = bottom + 1.66;
-    this.addArchWindow(this.group, 0, bottom, 0.515, width, height, false);
+    const bottom = 0.19;
+    const height = 2.16;
+    const frameZ = 0.56;
+
+    this.addBox(this.group, 0.1, 2.62, 0.16, -0.96, 1.5, frameZ, this.trim);
+    this.addBox(this.group, 0.1, 2.62, 0.16, 0.96, 1.5, frameZ, this.trim);
+    this.addBox(this.group, 2.02, 0.1, 0.16, 0, 2.79, frameZ, this.trim);
+    this.addBox(this.group, 1.84, 0.1, 0.16, 0, 2.4, frameZ, this.trim);
+    this.addBox(this.group, 1.76, 0.27, 0.04, 0, 2.59, frameZ + 0.015, this.glass);
+    this.addBox(this.group, 0.04, 0.27, 0.055, 0, 2.59, frameZ + 0.045, this.trim);
+    this.addBox(this.group, 1.94, 0.08, 0.22, 0, bottom - 0.025, frameZ, this.trim);
 
     for (const side of [-1, 1]) {
-      const x = side * 0.405;
-      this.addBox(this.group, 0.79, 1.64, 0.07, x, bottom + 0.82, 0.665, this.door);
-      this.addBox(this.group, 0.53, 0.58, 0.025, x, bottom + 0.43, 0.71, this.inset);
-      this.addBox(this.group, 0.47, 0.52, 0.03, x, bottom + 0.43, 0.728, this.door);
-      this.addBox(this.group, 0.5, 0.61, 0.026, x, bottom + 1.18, 0.71, this.glass);
-      this.addBox(this.group, 0.035, 0.62, 0.04, x, bottom + 1.18, 0.735, this.trim);
-      this.addBox(this.group, 0.52, 0.045, 0.04, x, bottom + 1.18, 0.735, this.trim);
-    }
-    this.addBox(this.group, 0.055, 1.66, 0.08, 0, bottom + 0.83, 0.72, this.trim);
-    this.addBox(this.group, 1.68, 0.07, 0.08, 0, spring, 0.72, this.trim);
+      const hinge = new Group();
+      hinge.position.set(side * 0.9, 0, 0.63);
+      this.doorHinges.push({ group: hinge, side });
+      this.group.add(hinge);
 
-    const radius = 0.79;
-    for (const angle of [30, 60, 90, 120, 150]) {
-      const radians = angle * Math.PI / 180;
-      this.addBeam(
-        this.group,
-        new Vector3(0, spring, 0.735),
-        new Vector3(Math.cos(radians) * radius, spring + Math.sin(radians) * radius, 0.735),
-        0.035,
-        this.trim,
-      );
+      const x = -side * 0.45;
+      this.addBox(hinge, 0.9, height, 0.07, x, bottom + height / 2, 0, this.door);
+      this.addBox(hinge, 0.59, 0.73, 0.025, x, 1.73, 0.047, this.inset);
+      this.addBox(hinge, 0.52, 0.66, 0.028, x, 1.73, 0.065, this.glass);
+      this.addBox(hinge, 0.032, 0.66, 0.04, x, 1.73, 0.085, this.trim);
+      this.addBox(hinge, 0.52, 0.035, 0.04, x, 1.73, 0.085, this.trim);
+
+      this.addBox(hinge, 0.59, 0.73, 0.025, x, 0.74, 0.047, this.inset);
+      this.addBox(hinge, 0.51, 0.63, 0.03, x, 0.74, 0.066, this.door);
+      this.addBox(hinge, 0.035, 0.22, 0.055, -side * 0.75, 1.18, 0.09, this.inset);
     }
   }
 
@@ -316,6 +433,25 @@ export class ChurchAnchor {
     path.closePath();
   }
 
+  private addWall(
+    width: number,
+    height: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+    material: Material,
+  ): void {
+    const wall = this.addBox(this.group, width, height, depth, x, y, z, material);
+    this.wallMeshes.push(wall);
+    this.colliders.push({
+      minX: x - width / 2,
+      maxX: x + width / 2,
+      minZ: z - depth / 2,
+      maxZ: z + depth / 2,
+    });
+  }
+
   private addBox(
     parent: Group,
     width: number,
@@ -325,10 +461,11 @@ export class ChurchAnchor {
     y: number,
     z: number,
     material: Material,
-  ): void {
+  ): Mesh {
     const mesh = new Mesh(new BoxGeometry(width, height, depth), material);
     mesh.position.set(x, y, z);
     parent.add(mesh);
+    return mesh;
   }
 
   private addBeam(parent: Group, start: Vector3, end: Vector3, thickness: number, material: Material): void {
