@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#000000" />
+    <title>Lim World — Prairie</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #000;
+        color: #f4ead2;
+      }
+
+      * { box-sizing: border-box; }
+
+      html, body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #000;
+      }
+
+      button { font: inherit; }
+
+      #world,
+      #deep-sea-world {
+        position: fixed;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+      }
+
+      #deep-sea-world { z-index: 1; }
+
+      #ui {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        pointer-events: none;
+      }
+
+      .menu {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        pointer-events: auto;
+        background: rgba(0, 0, 0, 0.58);
+        backdrop-filter: blur(8px);
+        transition: opacity 240ms ease;
+      }
+
+      .menu[hidden] { display: none; }
+
+      .menu__panel {
+        width: min(560px, 100%);
+        padding: clamp(26px, 5vw, 48px);
+        border: 1px solid rgba(216, 178, 94, 0.28);
+        background: rgba(5, 5, 4, 0.86);
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+      }
+
+      .menu__eyebrow {
+        margin: 0 0 10px;
+        color: #c8a24a;
+        font-size: 11px;
+        letter-spacing: 0.24em;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 0 0 28px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: clamp(34px, 6vw, 54px);
+        font-weight: 400;
+        line-height: 1.04;
+      }
+
+      .worlds {
+        display: grid;
+        gap: 7px;
+        margin-bottom: 26px;
+      }
+
+      .world {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        padding: 12px 14px;
+        border: 1px solid rgba(244, 234, 210, 0.12);
+        color: #f4ead2;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .world:not(:disabled):hover,
+      .world:not(:disabled):focus-visible {
+        border-color: #c8a24a;
+        background: rgba(200, 162, 74, 0.1);
+        outline: none;
+      }
+
+      .world:disabled {
+        color: rgba(244, 234, 210, 0.3);
+        cursor: default;
+      }
+
+      .world__phase {
+        color: rgba(244, 234, 210, 0.45);
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .menu__footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .quality {
+        display: flex;
+        gap: 4px;
+      }
+
+      .quality__button {
+        padding: 6px 9px;
+        border: 1px solid transparent;
+        color: rgba(244, 234, 210, 0.48);
+        background: transparent;
+        font-size: 10px;
+        letter-spacing: 0.12em;
+        cursor: pointer;
+      }
+
+      .quality__button[aria-pressed="true"] {
+        border-color: rgba(200, 162, 74, 0.55);
+        color: #d8b25e;
+      }
+
+      .render-status {
+        color: rgba(244, 234, 210, 0.48);
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 10px;
+      }
+
+      .walk-hint {
+        position: absolute;
+        left: 50%;
+        bottom: 9vh;
+        transform: translateX(-50%);
+        padding: 10px 16px;
+        border: 1px solid rgba(244, 234, 210, 0.22);
+        background: rgba(0, 0, 0, 0.5);
+        color: #f4ead2;
+        font-size: 12px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+
+      .walk-hint[hidden] { display: none; }
+
+      .hud {
+        position: absolute;
+        right: 20px;
+        bottom: 18px;
+        color: rgba(244, 234, 210, 0.66);
+        font-size: 10px;
+        line-height: 1.8;
+        letter-spacing: 0.08em;
+        text-align: right;
+        text-shadow: 0 1px 4px #000;
+      }
+
+      .hud[hidden] { display: none; }
+
+      .tuning {
+        position: absolute;
+        top: 50%;
+        right: 24px;
+        width: 282px;
+        max-height: calc(100vh - 48px);
+        padding: 22px;
+        overflow-y: auto;
+        transform: translateY(-50%);
+        border: 1px solid rgba(216, 178, 94, 0.3);
+        background: rgba(5, 5, 4, 0.9);
+        box-shadow: 0 18px 60px rgba(0, 0, 0, 0.46);
+        backdrop-filter: blur(12px);
+        pointer-events: auto;
+      }
+
+      .tuning[hidden] { display: none; }
+
+      .tuning__header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .tuning__eyebrow {
+        margin: 0 0 5px;
+        color: #c8a24a;
+        font-size: 9px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+      }
+
+      .tuning h2 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 24px;
+        font-weight: 400;
+      }
+
+      .tuning kbd {
+        min-width: 27px;
+        padding: 5px 7px;
+        border: 1px solid rgba(244, 234, 210, 0.22);
+        color: rgba(244, 234, 210, 0.7);
+        font: 11px ui-monospace, SFMono-Regular, Consolas, monospace;
+        text-align: center;
+      }
+
+      .tuning__note,
+      .tuning__footnote {
+        margin: 12px 0 20px;
+        color: rgba(244, 234, 210, 0.42);
+        font-size: 10px;
+        line-height: 1.5;
+      }
+
+      .tuning__footnote {
+        margin: 16px 0 0;
+      }
+
+      .tuning__controls {
+        display: grid;
+        gap: 17px;
+      }
+
+      .tuning__control {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 8px;
+        color: rgba(244, 234, 210, 0.78);
+        font-size: 11px;
+      }
+
+      .tuning__control[hidden] { display: none; }
+
+      .tuning__control output {
+        color: #d8b25e;
+        font: 10px ui-monospace, SFMono-Regular, Consolas, monospace;
+      }
+
+      .tuning__control input[type="range"] {
+        grid-column: 1 / -1;
+        width: 100%;
+        height: 3px;
+        margin: 3px 0 0;
+        border-radius: 0;
+        outline: none;
+        background: rgba(244, 234, 210, 0.15);
+        accent-color: #c8a24a;
+        cursor: pointer;
+      }
+
+      .tuning__control input[type="range"]::-webkit-slider-thumb {
+        width: 11px;
+        height: 11px;
+        border: 0;
+        border-radius: 50%;
+        background: #d8b25e;
+        appearance: none;
+      }
+
+      .tuning__control--checkbox {
+        grid-template-columns: 1fr auto;
+        align-items: center;
+      }
+
+      .tuning__control--checkbox input {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        accent-color: #c8a24a;
+        cursor: pointer;
+      }
+
+      body[data-world="deepSea"] {
+        color: #d8fff0;
+        background: #01070b;
+      }
+
+      body[data-world="deepSea"] .menu {
+        background: radial-gradient(ellipse at 50% 0%, rgba(8, 45, 48, 0.48), rgba(0, 5, 9, 0.82));
+      }
+
+      body[data-world="deepSea"] .menu__panel,
+      body[data-world="deepSea"] .tuning {
+        border-color: rgba(77, 255, 183, 0.25);
+        background: rgba(1, 12, 16, 0.88);
+        box-shadow: 0 24px 90px rgba(0, 0, 0, 0.62), 0 0 45px rgba(24, 224, 147, 0.05);
+      }
+
+      body[data-world="deepSea"] .menu__eyebrow,
+      body[data-world="deepSea"] .tuning__eyebrow {
+        color: #55e8ae;
+      }
+
+      body[data-world="deepSea"] .world {
+        border-color: rgba(162, 255, 220, 0.13);
+        color: #d8fff0;
+      }
+
+      body[data-world="deepSea"] .world:hover,
+      body[data-world="deepSea"] .world:focus-visible {
+        border-color: #45d99e;
+        background: rgba(47, 225, 155, 0.09);
+      }
+
+      body[data-world="deepSea"] .world__phase,
+      body[data-world="deepSea"] .render-status,
+      body[data-world="deepSea"] .quality__button {
+        color: rgba(190, 255, 228, 0.5);
+      }
+
+      body[data-world="deepSea"] .quality__button[aria-pressed="true"] {
+        border-color: rgba(69, 217, 158, 0.6);
+        color: #72f0bc;
+      }
+
+      body[data-world="deepSea"] .walk-hint {
+        border-color: rgba(105, 240, 190, 0.24);
+        background: rgba(1, 12, 16, 0.64);
+        color: #c9ffe8;
+      }
+
+      body[data-world="deepSea"] .hud { color: rgba(190, 255, 228, 0.68); }
+      body[data-world="deepSea"] .tuning__control { color: rgba(216, 255, 240, 0.8); }
+      body[data-world="deepSea"] .tuning__control output { color: #72f0bc; }
+      body[data-world="deepSea"] .tuning__control input[type="range"] { accent-color: #45d99e; }
+      body[data-world="deepSea"] .tuning__control input[type="checkbox"] { accent-color: #45d99e; }
+      body[data-world="deepSea"] .tuning__control input[type="range"]::-webkit-slider-thumb { background: #72f0bc; }
+
+      @media (max-width: 520px) {
+        .menu__panel { padding: 26px 22px; }
+        .hud { right: 12px; bottom: 10px; }
+        .tuning {
+          right: 12px;
+          width: min(282px, calc(100vw - 24px));
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="world" aria-label="Interactive golden prairie"></canvas>
+    <div id="ui"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

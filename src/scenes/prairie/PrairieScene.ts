@@ -1,0 +1,88 @@
+import {
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  FogExp2,
+  Group,
+  HemisphereLight,
+  PerspectiveCamera,
+  Scene as ThreeScene,
+} from 'three';
+import { QUALITY_PRESETS, type QualityPreset } from '../../core/Quality';
+import type { Scene, WorldState } from '../Scene';
+import { ChurchAnchor } from './ChurchAnchor';
+import { GrassField } from './GrassField';
+import { PrairieGround, terrainHeight } from './Terrain';
+
+export class PrairieScene implements Scene {
+  readonly name = 'prairie';
+  private readonly root = new Group();
+  private grass?: GrassField;
+  private church?: ChurchAnchor;
+  private ground?: PrairieGround;
+  private fog?: FogExp2;
+  private camera?: PerspectiveCamera;
+
+  init(scene: ThreeScene, camera: PerspectiveCamera): void {
+    const grass = new GrassField(this.root);
+    const ground = new PrairieGround(this.root);
+    this.grass = grass;
+    this.church = new ChurchAnchor(this.root);
+    this.ground = ground;
+
+    scene.background = new Color(0x000000);
+    this.fog = new FogExp2(0x8b733c, QUALITY_PRESETS.HIGH.fogDensity);
+    scene.fog = this.fog;
+    this.camera = camera;
+    camera.fov = 62;
+    camera.near = 0.08;
+    camera.far = 180;
+    camera.updateProjectionMatrix();
+    camera.position.set(0, terrainHeight(0, 7) + 1.7, 7);
+    camera.lookAt(0, terrainHeight(0, -12) + 1.25, -12);
+
+    const ambient = new AmbientLight(0xffedc2, 0.58);
+    const hemisphere = new HemisphereLight(0xffefc7, 0x725124, 1.25);
+    const sun = new DirectionalLight(0xffe6b4, 2.4);
+    sun.position.set(-12, 6, 5);
+    this.root.add(ambient, hemisphere, sun, sun.target);
+
+    scene.add(this.root);
+    grass.setQuality(QUALITY_PRESETS.HIGH);
+    ground.update(camera);
+  }
+
+  update(dt: number, _state: WorldState): void {
+    if (!this.camera) return;
+    this.grass?.update(dt, this.camera);
+    this.ground?.update(this.camera);
+  }
+
+  getGroundHeight(x: number, z: number): number {
+    return terrainHeight(x, z);
+  }
+
+  setQuality(quality: QualityPreset): void {
+    if (this.fog) this.fog.density = quality.fogDensity;
+    this.grass?.setQuality(quality);
+  }
+
+  setRain(_enabled: boolean): void {}
+
+  setWind(_enabled: boolean): void {
+    this.grass?.setWind(true);
+  }
+
+  dispose(): void {
+    this.grass?.dispose();
+    this.church?.dispose();
+    this.ground?.dispose();
+    this.root.clear();
+    this.root.removeFromParent();
+    this.grass = undefined;
+    this.church = undefined;
+    this.ground = undefined;
+    this.camera = undefined;
+    this.fog = undefined;
+  }
+}
